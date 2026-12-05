@@ -1,36 +1,58 @@
-This is a [Next.js](https://nextjs.org) project bootstrapped with [`create-next-app`](https://nextjs.org/docs/app/api-reference/cli/create-next-app).
+# Photobooth Natal PPGT 2026
 
-## Getting Started
+Photobooth kiosk untuk Christmas Celebration PPGT Klasis Makassar Timur 2026.
+Implementasi mengikuti profil **cloud-first dengan backup lokal** untuk venue
+yang mengandalkan hotspot seluler.
 
-First, run the development server:
+## Menjalankan aplikasi
 
-```bash
-npm run dev
-# or
-yarn dev
-# or
-pnpm dev
-# or
-bun dev
+```powershell
+npm.cmd run dev
 ```
 
-Open [http://localhost:3000](http://localhost:3000) with your browser to see the result.
+Buka `http://localhost:3000`. Halaman `/setup` meminta izin kamera; akses kamera
+browser hanya tersedia melalui HTTPS atau localhost. Jangan gunakan kamera uji
+ini sebagai bukti kesiapan acara sebelum DSLR/capture card dan perangkat venue
+diuji langsung.
 
-You can start editing the page by modifying `app/page.tsx`. The page auto-updates as you edit the file.
+## Menyiapkan Supabase
 
-This project uses [`next/font`](https://nextjs.org/docs/app/building-your-application/optimizing/fonts) to automatically optimize and load [Geist](https://vercel.com/font), a new font family for Vercel.
+1. Proyek terpilih berada di region Singapore.
+2. Autentikasi dan tautkan CLI ke project ref `skdzxwnugltcboqorodd`, lalu
+   terapkan migrasi:
 
-## Learn More
+   ```powershell
+   npx.cmd supabase login
+   npx.cmd supabase link --project-ref skdzxwnugltcboqorodd
+   npx.cmd supabase db push
+   ```
 
-To learn more about Next.js, take a look at the following resources:
+3. Isi `.env.local` berdasarkan `.env.example`. `SUPABASE_SERVICE_ROLE_KEY`
+   hanya boleh dipakai di server; jangan pernah memberi prefiks
+   `NEXT_PUBLIC_` atau mengirimkannya ke browser.
+4. Verifikasi bucket `photos` berstatus private dan kebijakan RLS aktif tanpa
+   akses langsung untuk role `anon` atau `authenticated`.
 
-- [Next.js Documentation](https://nextjs.org/docs) - learn about Next.js features and API.
-- [Learn Next.js](https://nextjs.org/learn) - an interactive Next.js tutorial.
+Migrasi saat ini menyiapkan tabel event/foto dan bucket privat. Endpoint aman
+untuk reservasi foto, signed upload URL, finalisasi unggahan, serta pembersihan
+retensi akan dibuat pada tahap berikutnya sebelum koneksi database dipakai
+oleh aplikasi.
 
-You can check out [the Next.js GitHub repository](https://github.com/vercel/next.js) - your feedback and contributions are welcome!
+## Tahapan implementasi
 
-## Deploy on Vercel
+- [x] Fondasi Next.js dan bahasa visual event
+- [x] Setup awal dan preview kamera browser
+- [x] Migrasi awal skema Supabase dan bucket privat
+- [ ] State machine booth, countdown, dan retake
+- [ ] Render kolase dari frame asli dan kalibrasi slot
+- [ ] Upload aman, QR, dan halaman unduh tamu
+- [ ] Antrean offline, panel operator, dan gladi perangkat nyata
 
-The easiest way to deploy your Next.js app is to use the [Vercel Platform](https://vercel.com/new?utm_medium=default-template&filter=next.js&utm_source=create-next-app&utm_campaign=create-next-app-readme) from the creators of Next.js.
+Proyek `Photo Storage` (`skdzxwnugltcboqorodd`, Singapore) sudah ditautkan.
+Migrasi `202612050001_initial_schema.sql` sudah diterapkan dan diverifikasi:
+tabel `events`/`photos` memakai RLS, bucket `photos` private, dan satu event
+Natal sudah dibuat.
 
-Check out our [Next.js deployment documentation](https://nextjs.org/docs/app/building-your-application/deploying) for more details.
+Nilai di `.env` masih kosong, jadi koneksi API aplikasi belum diaktifkan.
+Isi URL, anon key, dan service-role key dari Supabase Dashboard langsung di
+file lokal; jangan kirim secret lewat chat. `.env` diabaikan oleh Git.
