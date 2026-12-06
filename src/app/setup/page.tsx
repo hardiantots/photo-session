@@ -6,11 +6,11 @@ export default function SetupPage() {
     <main className="setup-shell">
       <header className="setup-topbar">
         <Link className="back-link" href="/">← Kembali</Link>
-        <span className="setup-step">SETUP KAMERA</span>
+        <span className="setup-step">PENGATURAN KAMERA</span>
       </header>
-      <h1 className="setup-title">Kenali kamera Anda.</h1>
+      <h1 className="setup-title">Siapkan kamera.</h1>
       <p className="setup-intro">
-        Pilih kamera, cek preview, lalu kunci untuk acara.
+        Pilih kamera, periksa tampilannya, lalu mulai sesi foto.
       </p>
       <CameraSetup />
       <p className="setup-footnote">

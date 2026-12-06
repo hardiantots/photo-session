@@ -19,6 +19,7 @@
 
 # production
 /build
+/archive_photo/*
 
 # misc
 .DS_Store

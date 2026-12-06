@@ -1,13 +1,16 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
+import { useRouter } from "next/navigation";
 
 type CameraStatus = "idle" | "connecting" | "ready" | "error";
 type CameraDevice = Pick<MediaDeviceInfo, "deviceId" | "label">;
 
 const CAMERA_STORAGE_KEY = "ppgt-natal-2026-camera-id";
+const MIRROR_STORAGE_KEY = "ppgt-natal-2026-mirror-preview";
 
 export default function CameraSetup() {
+  const router = useRouter();
   const videoRef = useRef<HTMLVideoElement>(null);
   const streamRef = useRef<MediaStream | null>(null);
   const [devices, setDevices] = useState<CameraDevice[]>([]);
@@ -15,7 +18,7 @@ export default function CameraSetup() {
   const [status, setStatus] = useState<CameraStatus>("idle");
   const [mirrorPreview, setMirrorPreview] = useState(true);
   const [errorMessage, setErrorMessage] = useState("");
-  const [saved, setSaved] = useState(false);
+  const [isOpeningBooth, setIsOpeningBooth] = useState(false);
 
   const refreshDevices = useCallback(async () => {
     if (!navigator.mediaDevices?.enumerateDevices) {
@@ -51,7 +54,7 @@ export default function CameraSetup() {
 
     setStatus("connecting");
     setErrorMessage("");
-    setSaved(false);
+    setIsOpeningBooth(false);
     stopCurrentStream();
 
     const device = deviceId ? { deviceId: { exact: deviceId } } : {};
@@ -127,7 +130,8 @@ export default function CameraSetup() {
   function saveCamera() {
     if (status !== "ready" || !selectedId) return;
     window.localStorage.setItem(CAMERA_STORAGE_KEY, selectedId);
-    setSaved(true);
+    setIsOpeningBooth(true);
+    router.push("/capture");
   }
 
   const selectedCamera = devices.find((device) => device.deviceId === selectedId);
@@ -136,13 +140,13 @@ export default function CameraSetup() {
     : status === "connecting"
       ? "Menghubungkan kamera"
       : status === "error"
-        ? "Perlu pemeriksaan"
+        ? "Periksa kamera"
         : "Belum terhubung";
 
   return (
     <section className="camera-layout" aria-label="Pengaturan kamera">
       <div className="camera-controls">
-        <p className="section-kicker">SUMBER GAMBAR</p>
+        <p className="section-kicker">KAMERA</p>
         <div className="camera-state" role="status" aria-live="polite">
           <span className={`camera-state-dot${status === "ready" ? " is-ready" : ""}`} />
           <span>{statusText}</span>
@@ -155,7 +159,7 @@ export default function CameraSetup() {
           value={selectedId}
           onChange={(event) => {
             setSelectedId(event.target.value);
-            setSaved(false);
+            setIsOpeningBooth(false);
             if (status === "ready") void connectCamera(event.target.value);
           }}
           disabled={status === "connecting"}
@@ -168,7 +172,7 @@ export default function CameraSetup() {
           ))}
         </select>
         <p className="camera-help">
-          DSLR dapat muncul sebagai USB Video atau capture card.
+          Kamera DSLR dapat muncul dengan nama perangkat video USB.
         </p>
 
         <div className="camera-actions">
@@ -184,9 +188,9 @@ export default function CameraSetup() {
             className="button-secondary"
             type="button"
             onClick={saveCamera}
-            disabled={status !== "ready"}
+            disabled={status !== "ready" || isOpeningBooth}
           >
-            {saved ? "Pilihan kamera tersimpan" : "Kunci pilihan kamera"}
+            {isOpeningBooth ? "Membuka sesi foto…" : "Kunci & mulai sesi"}
           </button>
         </div>
 
@@ -194,9 +198,13 @@ export default function CameraSetup() {
           <input
             type="checkbox"
             checked={mirrorPreview}
-            onChange={(event) => setMirrorPreview(event.target.checked)}
+            onChange={(event) => {
+              const checked = event.target.checked;
+              setMirrorPreview(checked);
+              window.localStorage.setItem(MIRROR_STORAGE_KEY, String(checked));
+            }}
           />
-          Cerminkan preview saja
+          Balik tampilan saja
         </label>
 
         {selectedCamera?.label && (
@@ -207,7 +215,7 @@ export default function CameraSetup() {
 
       <div className="camera-preview-panel">
         <div className="preview-toolbar">
-          <span>PREVIEW KAMERA</span>
+          <span>TAMPILAN KAMERA</span>
           <span>{status === "ready" ? "LANGSUNG" : "MENUNGGU"}</span>
         </div>
         <div className="preview-screen">
@@ -223,8 +231,8 @@ export default function CameraSetup() {
           {status !== "ready" && (
             <div className="preview-empty">
               <span className="preview-lens" aria-hidden="true">◎</span>
-              <strong>Ruang untuk momen Anda</strong>
-              <p>Hubungkan kamera untuk melihat preview langsung di sini.</p>
+              <strong>Kamera belum siap</strong>
+              <p>Hubungkan kamera untuk melihat tampilannya.</p>
             </div>
           )}
         </div>
