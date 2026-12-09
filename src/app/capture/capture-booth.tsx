@@ -14,9 +14,9 @@ const CAMERA_STORAGE_KEY = "ppgt-natal-2026-camera-id";
 const MIRROR_STORAGE_KEY = "ppgt-natal-2026-mirror-preview";
 const MAX_UPLOAD_BYTES = 1_048_576;
 const PHOTO_SLOTS = [
-  { centerX: 617, centerY: 704, width: 920, height: 590, rotation: -5.3 },
-  { centerX: 1044, centerY: 1301, width: 920, height: 590, rotation: 4 },
-  { centerX: 656, centerY: 1882, width: 920, height: 590, rotation: 0 },
+  { centerX: 720, centerY: 825, width: 1020, height: 645, rotation: -5.3 },
+  { centerX: 915, centerY: 1440, width: 1035, height: 690, rotation: 4 },
+  { centerX: 795, centerY: 2115, width: 1035, height: 690, rotation: -2 },
 ];
 
 function openImage(source: string): Promise<HTMLImageElement> {

@@ -982,27 +982,27 @@ h1 em {
 }
 
 .capture-frame-slot-1 {
-  top: 24.45%;
-  left: 38.1%;
-  width: 56.8%;
-  height: 20.5%;
+  top: 28.65%;
+  left: 44.44%;
+  width: 62.96%;
+  height: 22.4%;
   transform: translate(-50%, -50%) rotate(-5.3deg);
 }
 
 .capture-frame-slot-2 {
-  top: 45.17%;
-  left: 64.45%;
-  width: 56.8%;
-  height: 20.5%;
+  top: 50%;
+  left: 56.48%;
+  width: 63.89%;
+  height: 23.96%;
   transform: translate(-50%, -50%) rotate(4deg);
 }
 
 .capture-frame-slot-3 {
-  top: 65.35%;
-  left: 40.5%;
-  width: 56.8%;
-  height: 20.5%;
-  transform: translate(-50%, -50%);
+  top: 73.44%;
+  left: 49.07%;
+  width: 63.89%;
+  height: 23.96%;
+  transform: translate(-50%, -50%) rotate(-2deg);
 }
 
 .capture-api-retry {
