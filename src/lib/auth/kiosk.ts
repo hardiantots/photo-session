@@ -51,7 +51,9 @@ export function isKioskRequest(request: Request, now = Date.now()) {
   if (!token) return false;
 
   const [expiresAt, signature] = token.split(".");
-  if (!expiresAt || !signature || !/^\d+$/.test(expiresAt)) return false;
+  if (!expiresAt || !signature || !/^\d+$/.test(expiresAt) || !/^[0-9a-f]{64}$/i.test(signature)) {
+    return false;
+  }
   if (Number(expiresAt) * 1000 <= now) return false;
 
   const expected = Buffer.from(sign(expiresAt, secret), "hex");

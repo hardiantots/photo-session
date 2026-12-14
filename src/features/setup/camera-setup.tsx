@@ -2,12 +2,10 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
+import { CAMERA_STORAGE_KEY, MIRROR_STORAGE_KEY } from "@/lib/client/storage-keys";
 
 type CameraStatus = "idle" | "connecting" | "ready" | "error";
 type CameraDevice = Pick<MediaDeviceInfo, "deviceId" | "label">;
-
-const CAMERA_STORAGE_KEY = "ppgt-natal-2026-camera-id";
-const MIRROR_STORAGE_KEY = "ppgt-natal-2026-mirror-preview";
 
 export default function CameraSetup() {
   const router = useRouter();
@@ -19,6 +17,13 @@ export default function CameraSetup() {
   const [mirrorPreview, setMirrorPreview] = useState(true);
   const [errorMessage, setErrorMessage] = useState("");
   const [isOpeningBooth, setIsOpeningBooth] = useState(false);
+
+  // Sync mirror preference after mount to keep server and client HTML identical.
+  useEffect(() => {
+    const storedMirror = window.localStorage.getItem(MIRROR_STORAGE_KEY);
+    // eslint-disable-next-line react-hooks/set-state-in-effect
+    if (storedMirror === "false") setMirrorPreview(false);
+  }, []);
 
   const refreshDevices = useCallback(async () => {
     if (!navigator.mediaDevices?.enumerateDevices) {
@@ -32,12 +37,12 @@ export default function CameraSetup() {
     setDevices(cameras);
 
     const storedId = window.localStorage.getItem(CAMERA_STORAGE_KEY);
-    if (!selectedId && storedId && cameras.some((device) => device.deviceId === storedId)) {
-      setSelectedId(storedId);
-    } else if (!selectedId && cameras.length > 0) {
-      setSelectedId(cameras[0].deviceId);
-    }
-  }, [selectedId]);
+    setSelectedId((current) => {
+      if (current && cameras.some((device) => device.deviceId === current)) return current;
+      if (storedId && cameras.some((device) => device.deviceId === storedId)) return storedId;
+      return cameras[0]?.deviceId ?? "";
+    });
+  }, []);
 
   const stopCurrentStream = useCallback(() => {
     streamRef.current?.getTracks().forEach((track) => track.stop());

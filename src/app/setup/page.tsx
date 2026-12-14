@@ -1,6 +1,6 @@
 import Link from "next/link";
-import KioskGate from "@/components/kiosk-gate";
-import CameraSetup from "./camera-setup";
+import KioskGate from "@/features/kiosk/kiosk-gate";
+import CameraSetup from "@/features/setup/camera-setup";
 
 export default function SetupPage() {
   return (

@@ -2,6 +2,11 @@
 
 import { useEffect, useState, type FormEvent, type ReactNode } from "react";
 
+/**
+ * Optional PIN gate wrapping `/setup` and `/capture`.
+ * Controlled server-side by `KIOSK_AUTH_ENABLED`: when disabled, `/api/kiosk/session`
+ * immediately reports `authenticated: true` and renders `children`.
+ */
 export default function KioskGate({ children }: { children: ReactNode }) {
   const [state, setState] = useState<"checking" | "locked" | "open">("checking");
   const [pin, setPin] = useState("");
@@ -49,24 +54,33 @@ export default function KioskGate({ children }: { children: ReactNode }) {
   }
 
   if (state === "open") return <>{children}</>;
-  if (state === "checking") return <p role="status">Memeriksa sesi kiosk…</p>;
+
+  if (state === "checking") {
+    return (
+      <div className="kiosk-gate">
+        <p className="kiosk-gate-status" role="status">Memeriksa sesi kiosk…</p>
+      </div>
+    );
+  }
 
   return (
-    <form onSubmit={submit} style={{ display: "grid", gap: 12, maxWidth: 320 }}>
-      <label htmlFor="kiosk-pin">PIN operator kiosk</label>
-      <input
-        id="kiosk-pin"
-        type="password"
-        inputMode="numeric"
-        autoComplete="off"
-        value={pin}
-        onChange={(event) => setPin(event.target.value)}
-        style={{ padding: 12, fontSize: 18 }}
-      />
-      <button className="button button-primary" type="submit" disabled={busy || pin.length === 0}>
-        {busy ? "Memeriksa…" : "Buka kiosk"}
-      </button>
-      {message && <p role="alert">{message}</p>}
-    </form>
+    <div className="kiosk-gate">
+      <form className="kiosk-gate-form" onSubmit={submit}>
+        <label className="field-label" htmlFor="kiosk-pin">PIN operator kiosk</label>
+        <input
+          id="kiosk-pin"
+          className="kiosk-gate-input"
+          type="password"
+          inputMode="numeric"
+          autoComplete="off"
+          value={pin}
+          onChange={(event) => setPin(event.target.value)}
+        />
+        <button className="button button-primary" type="submit" disabled={busy || pin.length === 0}>
+          {busy ? "Memeriksa…" : "Buka kiosk"}
+        </button>
+        {message && <p className="camera-error" role="alert">{message}</p>}
+      </form>
+    </div>
   );
 }

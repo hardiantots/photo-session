@@ -1531,3 +1531,29 @@ h1 em {
     animation-iteration-count: 1 !important;
   }
 }
+
+.kiosk-gate {
+  display: grid;
+  place-items: center;
+  min-height: 240px;
+  padding: 32px 16px;
+}
+
+.kiosk-gate-status {
+  color: var(--ink-soft, #5f564c);
+  font-size: 0.95rem;
+}
+
+.kiosk-gate-form {
+  display: grid;
+  gap: 12px;
+  width: min(100%, 340px);
+}
+
+.kiosk-gate-input {
+  padding: 12px 14px;
+  font-size: 1.125rem;
+  border: 1px solid rgba(41, 35, 31, 0.2);
+  border-radius: 8px;
+  background: #fffdf8;
+}

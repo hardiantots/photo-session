@@ -7,10 +7,13 @@ import {
   isKioskRequest,
   verifyPin,
 } from "@/lib/auth/kiosk";
+import { jsonError } from "@/lib/http/responses";
 import { isSameOrigin } from "@/lib/http/same-origin";
 
 const MAX_FAILURES = 5;
 const WINDOW_MS = 10 * 60 * 1000;
+const NO_STORE = { "Cache-Control": "no-store" };
+
 // Best-effort per-instance throttle; scrypt cost also slows brute force.
 const failures = new Map<string, { count: number; resetAt: number }>();
 
@@ -18,30 +21,33 @@ function clientKey(request: Request) {
   return request.headers.get("x-forwarded-for")?.split(",")[0]?.trim() || "unknown";
 }
 
+function pruneExpiredFailures(now: number) {
+  if (failures.size < 100) return;
+  for (const [key, entry] of failures) {
+    if (entry.resetAt <= now) failures.delete(key);
+  }
+}
+
 export async function GET(request: Request) {
-  return NextResponse.json(
-    { authenticated: isKioskRequest(request) },
-    { headers: { "Cache-Control": "no-store" } },
-  );
+  return NextResponse.json({ authenticated: isKioskRequest(request) }, { headers: NO_STORE });
 }
 
 export async function POST(request: Request) {
   if (!isKioskAuthEnabled()) {
-    return NextResponse.json({ authenticated: true });
+    return NextResponse.json({ authenticated: true }, { headers: NO_STORE });
   }
 
   if (!isSameOrigin(request)) {
-    return NextResponse.json({ error: "Permintaan tidak diizinkan." }, { status: 403 });
+    return jsonError("Permintaan tidak diizinkan.", 403);
   }
 
   const key = clientKey(request);
   const now = Date.now();
+  pruneExpiredFailures(now);
+
   const record = failures.get(key);
   if (record && record.resetAt > now && record.count >= MAX_FAILURES) {
-    return NextResponse.json(
-      { error: "Terlalu banyak percobaan. Coba lagi beberapa menit lagi." },
-      { status: 429 },
-    );
+    return jsonError("Terlalu banyak percobaan. Coba lagi beberapa menit lagi.", 429);
   }
 
   let pin = "";
@@ -51,22 +57,22 @@ export async function POST(request: Request) {
       pin = body.pin;
     }
   } catch {
-    return NextResponse.json({ error: "Permintaan tidak valid." }, { status: 400 });
+    return jsonError("Permintaan tidak valid.", 400);
   }
 
   if (!process.env.KIOSK_PIN_HASH || !process.env.SESSION_SECRET) {
-    return NextResponse.json({ error: "Kiosk belum dikonfigurasi." }, { status: 503 });
+    return jsonError("Kiosk belum dikonfigurasi.", 503);
   }
 
   if (!verifyPin(pin, process.env.KIOSK_PIN_HASH)) {
     const current = record && record.resetAt > now ? record : { count: 0, resetAt: now + WINDOW_MS };
     current.count += 1;
     failures.set(key, current);
-    return NextResponse.json({ error: "PIN salah." }, { status: 401 });
+    return jsonError("PIN salah.", 401);
   }
 
   failures.delete(key);
-  const response = NextResponse.json({ authenticated: true });
+  const response = NextResponse.json({ authenticated: true }, { headers: NO_STORE });
   response.cookies.set(KIOSK_COOKIE, createKioskToken(), {
     httpOnly: true,
     secure: process.env.NODE_ENV === "production",
@@ -74,6 +80,5 @@ export async function POST(request: Request) {
     path: "/",
     maxAge: KIOSK_SESSION_SECONDS,
   });
-  response.headers.set("Cache-Control", "no-store");
   return response;
 }

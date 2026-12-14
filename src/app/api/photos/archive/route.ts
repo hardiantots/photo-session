@@ -2,7 +2,9 @@ import { randomUUID } from "node:crypto";
 import { mkdir, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { NextResponse } from "next/server";
+import { jsonError } from "@/lib/http/responses";
 import { isLocalSameOrigin } from "@/lib/http/same-origin";
+import { hasJpegSignature } from "@/lib/photos/identity";
 
 const MAX_ARCHIVE_BYTES = 15 * 1_048_576;
 
@@ -13,41 +15,45 @@ function formatLocalSaveTime(date: Date) {
   return `${time}-${String(date.getMilliseconds()).padStart(3, "0")}`;
 }
 
+/**
+ * POST /api/photos/archive: saves a high-quality copy to `archive_photo/` on the local machine.
+ * Localhost only (needs a writable disk); disabled on Vercel by the same-origin check + read-only FS.
+ */
 export async function POST(request: Request) {
   if (!isLocalSameOrigin(request)) {
-    return NextResponse.json({ error: "Permintaan lokal tidak diizinkan." }, { status: 403 });
+    return jsonError("Permintaan lokal tidak diizinkan.", 403);
   }
 
   const declaredLength = Number(request.headers.get("content-length"));
   if (Number.isFinite(declaredLength) && declaredLength > MAX_ARCHIVE_BYTES + 65_536) {
-    return NextResponse.json({ error: "Ukuran kolase melebihi batas arsip lokal." }, { status: 413 });
+    return jsonError("Ukuran kolase melebihi batas arsip lokal.", 413);
   }
 
   let formData: FormData;
   try {
     formData = await request.formData();
   } catch {
-    return NextResponse.json({ error: "Data kolase tidak dapat dibaca." }, { status: 400 });
+    return jsonError("Data kolase tidak dapat dibaca.", 400);
   }
 
   const image = formData.get("image");
   if (!(image instanceof File) || image.type !== "image/jpeg") {
-    return NextResponse.json({ error: "Kolase harus berupa JPEG." }, { status: 400 });
+    return jsonError("Kolase harus berupa JPEG.", 400);
   }
 
   if (image.size === 0 || image.size > MAX_ARCHIVE_BYTES) {
-    return NextResponse.json({ error: "Ukuran kolase melebihi batas arsip lokal." }, { status: 413 });
+    return jsonError("Ukuran kolase melebihi batas arsip lokal.", 413);
   }
 
   let bytes: Buffer;
   try {
     bytes = Buffer.from(await image.arrayBuffer());
   } catch {
-    return NextResponse.json({ error: "File kolase tidak dapat dibaca." }, { status: 400 });
+    return jsonError("File kolase tidak dapat dibaca.", 400);
   }
 
-  if (bytes[0] !== 0xff || bytes[1] !== 0xd8 || bytes[2] !== 0xff) {
-    return NextResponse.json({ error: "File kolase tidak valid." }, { status: 400 });
+  if (!hasJpegSignature(bytes)) {
+    return jsonError("File kolase tidak valid.", 400);
   }
 
   const savedAt = new Date();
@@ -62,7 +68,7 @@ export async function POST(request: Request) {
       "Local photo archive write failed:",
       error instanceof Error ? error.message : "Unknown error",
     );
-    return NextResponse.json({ error: "Kolase tidak dapat disimpan ke archive_photo." }, { status: 500 });
+    return jsonError("Kolase tidak dapat disimpan ke archive_photo.", 500);
   }
 
   return NextResponse.json({ status: "saved", fileName }, { status: 201 });
