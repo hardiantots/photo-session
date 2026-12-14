@@ -121,3 +121,4 @@ project Supabase yang sama.
   baru saat dipindai, berlaku selama `retention_days`). Di localhost QR tetap memakai signed URL.
 - **Uji**: `npm run build` lalu `node scripts/smoke-test.mjs` (tidak menulis ke Supabase).
 - Variabel Vercel tambahan: `KIOSK_PIN_HASH`, `SESSION_SECRET`, `CRON_SECRET`.
+- **Saklar PIN kiosk**: PIN hanya aktif jika KIOSK_AUTH_ENABLED=true. Tanpa variabel ini (default), /setup, /capture, dan upload terbuka tanpa PIN.

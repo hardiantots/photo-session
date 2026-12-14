@@ -3,6 +3,7 @@ import {
   KIOSK_COOKIE,
   KIOSK_SESSION_SECONDS,
   createKioskToken,
+  isKioskAuthEnabled,
   isKioskRequest,
   verifyPin,
 } from "@/lib/auth/kiosk";
@@ -25,6 +26,10 @@ export async function GET(request: Request) {
 }
 
 export async function POST(request: Request) {
+  if (!isKioskAuthEnabled()) {
+    return NextResponse.json({ authenticated: true });
+  }
+
   if (!isSameOrigin(request)) {
     return NextResponse.json({ error: "Permintaan tidak diizinkan." }, { status: 403 });
   }

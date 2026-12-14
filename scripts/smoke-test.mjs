@@ -8,7 +8,7 @@ const port = 3111;
 const base = `http://localhost:${port}`;
 const pinHash = execFileSync("node", ["scripts/hash-pin.mjs", "4242"]).toString().trim();
 const server = spawn("node", ["node_modules/next/dist/bin/next", "start", "-p", String(port)], {
-  env: { ...process.env, KIOSK_PIN_HASH: pinHash },
+  env: { ...process.env, KIOSK_PIN_HASH: pinHash, KIOSK_AUTH_ENABLED: "true" },
   stdio: "ignore",
 });
 

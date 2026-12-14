@@ -5,6 +5,11 @@ import { createHmac, scryptSync, timingSafeEqual } from "node:crypto";
 export const KIOSK_COOKIE = "kiosk_session";
 export const KIOSK_SESSION_SECONDS = 12 * 60 * 60;
 
+/** PIN gate is opt-in: set KIOSK_AUTH_ENABLED=true to require the kiosk PIN. */
+export function isKioskAuthEnabled() {
+  return process.env.KIOSK_AUTH_ENABLED === "true";
+}
+
 /** Hash format: `<saltHex>:<scrypt(pin, salt, 32) hex>`; see scripts/hash-pin.mjs. */
 export function verifyPin(pin: string, stored: string | undefined) {
   if (!stored || pin.length === 0 || pin.length > 64) return false;
@@ -32,6 +37,8 @@ export function createKioskToken(now = Date.now()) {
 }
 
 export function isKioskRequest(request: Request, now = Date.now()) {
+  if (!isKioskAuthEnabled()) return true;
+
   const secret = process.env.SESSION_SECRET;
   if (!secret || secret.length < 32) return false;
 
