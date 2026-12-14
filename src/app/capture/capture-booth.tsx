@@ -13,6 +13,9 @@ type ArchiveStatus = "idle" | "saving" | "error";
 const CAMERA_STORAGE_KEY = "ppgt-natal-2026-camera-id";
 const MIRROR_STORAGE_KEY = "ppgt-natal-2026-mirror-preview";
 const MAX_UPLOAD_BYTES = 1_048_576;
+const LOCAL_ARCHIVE_ENABLED =
+  process.env.NODE_ENV !== "production" ||
+  process.env.NEXT_PUBLIC_LOCAL_ARCHIVE_ENABLED === "true";
 const PHOTO_SLOTS = [
   { centerX: 720, centerY: 825, width: 1020, height: 645, rotation: -5.3 },
   { centerX: 915, centerY: 1440, width: 1035, height: 690, rotation: 4 },
@@ -44,7 +47,24 @@ function drawPhoto(
   context.restore();
 }
 
-async function composeCollage(photos: string[]) {
+async function readJson(response: Response): Promise<unknown> {
+  try {
+    return await response.json();
+  } catch {
+    return null;
+  }
+}
+
+function sleep(ms: number) {
+  return new Promise((resolve) => window.setTimeout(resolve, ms));
+}
+
+async function composeCollage(photos: string[], includeArchive: boolean) {
+  const [photoImages, frame] = await Promise.all([
+    Promise.all(photos.map(openImage)),
+    openImage("/frame-natal-2026.png"),
+  ]);
+
   const canvas = document.createElement("canvas");
   canvas.width = 1620;
   canvas.height = 2880;
@@ -52,30 +72,42 @@ async function composeCollage(photos: string[]) {
   const context = canvas.getContext("2d");
   if (!context) throw new Error("Kolase tidak dapat disiapkan di browser ini.");
 
-  const [photoImages, frame] = await Promise.all([
-    Promise.all(photos.map(openImage)),
-    openImage("/frame-natal-2026.png"),
-  ]);
-
   context.fillStyle = "#eee7db";
   context.fillRect(0, 0, canvas.width, canvas.height);
   photoImages.forEach((image, index) => drawPhoto(context, image, PHOTO_SLOTS[index]));
   context.drawImage(frame, 0, 0, canvas.width, canvas.height);
 
+  const toBlob = (target: HTMLCanvasElement, quality: number) =>
+    new Promise<Blob | null>((resolve) => target.toBlob(resolve, "image/jpeg", quality));
+
   let uploadBlob: Blob | null = null;
   for (const quality of [0.9, 0.82, 0.74, 0.66, 0.58, 0.5]) {
-    const blob = await new Promise<Blob | null>((resolve) => {
-      canvas.toBlob(resolve, "image/jpeg", quality);
-    });
+    const blob = await toBlob(canvas, quality);
     if (blob && blob.size <= MAX_UPLOAD_BYTES) {
       uploadBlob = blob;
       break;
     }
   }
 
-  const archiveBlob = await new Promise<Blob | null>((resolve) => {
-    canvas.toBlob(resolve, "image/jpeg", 0.94);
-  });
+  if (!uploadBlob) {
+    // Fallback: downscale to 75% so the upload always fits the 1 MiB limit.
+    const small = document.createElement("canvas");
+    small.width = Math.round(canvas.width * 0.75);
+    small.height = Math.round(canvas.height * 0.75);
+    const smallContext = small.getContext("2d");
+    if (smallContext) {
+      smallContext.drawImage(canvas, 0, 0, small.width, small.height);
+      for (const quality of [0.8, 0.7, 0.6, 0.5, 0.4]) {
+        const blob = await toBlob(small, quality);
+        if (blob && blob.size <= MAX_UPLOAD_BYTES) {
+          uploadBlob = blob;
+          break;
+        }
+      }
+    }
+  }
+
+  const archiveBlob = includeArchive ? await toBlob(canvas, 0.94) : null;
 
   return { archiveBlob, uploadBlob };
 }
@@ -87,6 +119,7 @@ export default function CaptureBooth() {
   const photosRef = useRef<Array<string | null>>([null, null, null]);
   const currentShotRef = useRef(0);
   const qrRequestRef = useRef(0);
+  const photoExpiresAtRef = useRef("");
   const uploadRequestRef = useRef(0);
   const archiveRequestRef = useRef(0);
   const qrCloseButtonRef = useRef<HTMLButtonElement>(null);
@@ -94,11 +127,12 @@ export default function CaptureBooth() {
   const [status, setStatus] = useState<BoothStatus>("connecting");
   const [stage, setStage] = useState<BoothStage>("capture");
   const [errorMessage, setErrorMessage] = useState("");
-  const [mirrorPreview] = useState(() => {
-    if (typeof window === "undefined") return true;
+  const [mirrorPreview, setMirrorPreview] = useState(true);
+  useEffect(() => {
     const storedMirror = window.localStorage.getItem(MIRROR_STORAGE_KEY);
-    return storedMirror === null || storedMirror === "true";
-  });
+    // eslint-disable-next-line react-hooks/set-state-in-effect
+    if (storedMirror === "false") setMirrorPreview(false);
+  }, []);
   const [photos, setPhotos] = useState<Array<string | null>>([null, null, null]);
   const [currentShot, setCurrentShot] = useState(0);
   const [isRetakingShot, setIsRetakingShot] = useState(false);
@@ -325,27 +359,39 @@ export default function CaptureBooth() {
     setIsGeneratingQr(true);
     setQrMessage("");
 
+    const slugMatch = /^\/api\/photos\/([0-9A-Za-z]{22})\/share$/.exec(sharePath);
+    const isPublicHost = !/^(localhost|127\.0\.0\.1|\[::1\])$/.test(window.location.hostname);
     const controller = new AbortController();
-    const timeout = window.setTimeout(() => controller.abort(), 10_000);
+    const timeout = window.setTimeout(() => controller.abort(), 35_000);
     try {
-      const response = await fetch(sharePath, { signal: controller.signal });
-      const result: unknown = await response.json();
-      const url =
-        typeof result === "object" &&
-        result !== null &&
-        "url" in result &&
-        typeof result.url === "string"
-          ? result.url
-          : "";
-      const expiresAt =
-        typeof result === "object" &&
-        result !== null &&
-        "expiresAt" in result &&
-        typeof result.expiresAt === "string"
-          ? result.expiresAt
-          : "";
+      let url = "";
+      let expiresAt = "";
 
-      if (!response.ok || !url || !expiresAt) {
+      if (slugMatch && isPublicHost) {
+        // Permanent public link; the server mints a fresh signed URL on each scan.
+        url = `${window.location.origin}/p/${slugMatch[1]}`;
+        expiresAt = photoExpiresAtRef.current;
+      } else {
+        const response = await fetch(sharePath, { signal: controller.signal });
+        const result = await readJson(response);
+        url =
+          typeof result === "object" &&
+          result !== null &&
+          "url" in result &&
+          typeof result.url === "string"
+            ? result.url
+            : "";
+        expiresAt =
+          typeof result === "object" &&
+          result !== null &&
+          "expiresAt" in result &&
+          typeof result.expiresAt === "string"
+            ? result.expiresAt
+            : "";
+        if (!response.ok) url = "";
+      }
+
+      if (!url) {
         throw new Error("Tautan foto tidak tersedia.");
       }
 
@@ -376,7 +422,7 @@ export default function CaptureBooth() {
     setArchiveMessage("");
 
     const controller = new AbortController();
-    const timeout = window.setTimeout(() => controller.abort(), 10_000);
+    const timeout = window.setTimeout(() => controller.abort(), 35_000);
     try {
       const formData = new FormData();
       formData.append("image", blob, "photobooth-ppgt-natal-2026.jpg");
@@ -433,42 +479,64 @@ export default function CaptureBooth() {
     setUploadMessage("");
     clearQr();
 
-    const controller = new AbortController();
-    const timeout = window.setTimeout(() => controller.abort(), 10_000);
-    try {
-      const formData = new FormData();
-      formData.append("image", blob, "photobooth-ppgt-natal-2026.jpg");
-      const response = await fetch("/api/photos", {
-        method: "POST",
-        body: formData,
-        signal: controller.signal,
-      });
-      const result: unknown = await response.json();
-      const sharePath =
-        typeof result === "object" &&
-        result !== null &&
-        "sharePath" in result &&
-        typeof result.sharePath === "string"
-          ? result.sharePath
-          : "";
+    const maxAttempts = 3;
+    let lastError = "Kolase belum tersimpan di server.";
 
-      if (!response.ok || !sharePath) {
-        throw new Error("Kolase belum tersimpan di server.");
-      }
-
+    for (let attempt = 1; attempt <= maxAttempts; attempt += 1) {
       if (requestId !== uploadRequestRef.current) return;
-      setApiSharePath(sharePath);
-      setUploadStatus("ready");
-      setUploadMessage("");
-      void generateQrCode(sharePath);
-    } catch {
-      if (requestId === uploadRequestRef.current) {
-        setUploadStatus("error");
-        setUploadMessage("Foto belum tersimpan online. Coba lagi untuk menyiapkan QR.");
-        setQrMessage("Kode QR belum tersedia karena penyimpanan online gagal.");
+
+      const controller = new AbortController();
+      const timeout = window.setTimeout(() => controller.abort(), 35_000);
+      let retryable = true;
+      try {
+        const formData = new FormData();
+        formData.append("image", blob, "photobooth-ppgt-natal-2026.jpg");
+        const response = await fetch("/api/photos", {
+          method: "POST",
+          body: formData,
+          signal: controller.signal,
+        });
+        const result = await readJson(response);
+        const field = (name: string) =>
+          typeof result === "object" &&
+          result !== null &&
+          name in result &&
+          typeof (result as Record<string, unknown>)[name] === "string"
+            ? ((result as Record<string, unknown>)[name] as string)
+            : "";
+        const sharePath = field("sharePath");
+
+        if (response.ok && sharePath) {
+          if (requestId !== uploadRequestRef.current) return;
+          photoExpiresAtRef.current = field("expiresAt");
+          setApiSharePath(sharePath);
+          setUploadStatus("ready");
+          setUploadMessage("");
+          void generateQrCode(sharePath);
+          return;
+        }
+
+        lastError =
+          field("error") ||
+          (response.status >= 500
+            ? "Server sedang sibuk."
+            : "Kolase belum tersimpan di server.");
+        // 4xx (auth, quota, validation) will not succeed on retry, except 429.
+        retryable = response.status >= 500 || response.status === 429;
+      } catch {
+        lastError = "Koneksi internet bermasalah.";
+      } finally {
+        window.clearTimeout(timeout);
       }
-    } finally {
-      window.clearTimeout(timeout);
+
+      if (!retryable || attempt === maxAttempts) break;
+      await sleep(attempt * 2000);
+    }
+
+    if (requestId === uploadRequestRef.current) {
+      setUploadStatus("error");
+      setUploadMessage(`Foto belum tersimpan online: ${lastError}`);
+      setQrMessage("Kode QR belum tersedia karena penyimpanan online gagal.");
     }
   }
 
@@ -479,12 +547,18 @@ export default function CaptureBooth() {
     setIsComposing(true);
     setErrorMessage("");
     try {
-      const collage = await composeCollage(completedPhotos);
+      const collage = await composeCollage(completedPhotos, LOCAL_ARCHIVE_ENABLED);
       setHasPreparedCollage(true);
       setUploadBlob(collage.uploadBlob);
-      setArchiveStatus(collage.archiveBlob ? "saving" : "error");
+      setArchiveStatus(
+        LOCAL_ARCHIVE_ENABLED
+          ? collage.archiveBlob
+            ? "saving"
+            : "error"
+          : "idle",
+      );
       setArchiveMessage(
-        collage.archiveBlob
+        !LOCAL_ARCHIVE_ENABLED || collage.archiveBlob
           ? ""
           : "File arsip tidak dapat dibuat.",
       );
@@ -492,7 +566,9 @@ export default function CaptureBooth() {
       setUploadMessage("");
       clearQr();
 
-      if (collage.archiveBlob) void saveArchive(collage.archiveBlob);
+      if (LOCAL_ARCHIVE_ENABLED && collage.archiveBlob) {
+        void saveArchive(collage.archiveBlob);
+      }
 
       if (collage.uploadBlob) {
         void uploadCollage(collage.uploadBlob);
@@ -534,22 +610,17 @@ export default function CaptureBooth() {
       {stage === "capture" ? (
         <>
           <div className="capture-heading">
-            <p className="section-kicker">SESI FOTO</p>
-            <h1 className="setup-title">Ambil foto bersama.</h1>
+            <p className="section-kicker">STUDIO · SESI FOTO</p>
+            <h1 className="setup-title">Masuk frame.</h1>
           </div>
 
           <section className="capture-layout capture-layout-shooting" aria-label="Pengambilan foto">
             <div className="capture-workspace">
               <div className="capture-live-panel">
                 <div className="capture-live-toolbar">
-                  <span>KAMERA</span>
+                  <span>TAMPILAN KAMERA</span>
                   <span className={`capture-live-status${status === "ready" ? " is-ready" : ""}`}>
-                    {status === "ready" ? "SIAP" : status === "connecting" ? "MENYIAPKAN" : "TIDAK AKTIF"}
-                  </span>
-                  <span className="capture-garland" aria-hidden="true">
-                    <span />
-                    <span />
-                    <span />
+                    {status === "ready" ? "LIVE" : status === "connecting" ? "CONNECTING" : "OFFLINE"}
                   </span>
                 </div>
                 <div className="capture-live-screen">
@@ -571,6 +642,30 @@ export default function CaptureBooth() {
                       {countdown === 0 ? "Siap!" : countdown}
                     </div>
                   )}
+                  <div className="capture-shots" role="group" aria-label="Foto sesi">
+                    {photos.map((photo, index) => (
+                      <div className={`capture-shot${index === currentShot ? " is-current" : ""}`} key={index}>
+                        <button
+                          className="capture-shot-preview"
+                          type="button"
+                          onClick={() => {
+                            if (photo) setPreviewedPhoto({ photo, index });
+                            else chooseShot(index);
+                          }}
+                          aria-label={photo ? `Lihat foto ${index + 1} dan opsi ambil ulang` : `Pilih slot foto ${index + 1}`}
+                          aria-pressed={currentShot === index}
+                          disabled={status !== "ready" || countdown !== null || isComposing || uploadStatus === "uploading" || archiveStatus === "saving"}
+                        >
+                          {photo ? (
+                            <span className="capture-shot-image" style={{ backgroundImage: `url("${photo}")` }} />
+                          ) : (
+                            <span className="capture-shot-empty">+</span>
+                          )}
+                          <span className="capture-shot-number">{String(index + 1).padStart(2, "0")}</span>
+                        </button>
+                      </div>
+                    ))}
+                  </div>
                 </div>
                 <div className="capture-controls">
                   <span className="capture-progress">{completedCount} dari 3 foto</span>
@@ -608,41 +703,6 @@ export default function CaptureBooth() {
                   )}
                 </div>
               </div>
-
-              <div className="capture-shots" aria-label="Foto sesi">
-                {photos.map((photo, index) => (
-                  <div className={`capture-shot${index === currentShot ? " is-current" : ""}`} key={index}>
-                    <button
-                      className="capture-shot-preview"
-                      type="button"
-                      onClick={() => {
-                        if (photo) setPreviewedPhoto({ photo, index });
-                        else chooseShot(index);
-                      }}
-                      aria-label={photo ? `Lihat foto ${index + 1} ukuran besar` : `Pilih slot foto ${index + 1}`}
-                      disabled={status !== "ready" || countdown !== null || isComposing || uploadStatus === "uploading" || archiveStatus === "saving"}
-                    >
-                      {photo ? (
-                        <span className="capture-shot-image" style={{ backgroundImage: `url("${photo}")` }} />
-                      ) : (
-                        <span className="capture-shot-empty">{index + 1}</span>
-                      )}
-                    </button>
-                    <span>FOTO {index + 1}</span>
-                    {photo && (
-                      <button
-                        className="capture-retake"
-                        type="button"
-                        onClick={() => chooseShot(index)}
-                        disabled={status !== "ready" || countdown !== null || isComposing || uploadStatus === "uploading" || archiveStatus === "saving"}
-                      >
-                        Ulangi
-                      </button>
-                    )}
-                  </div>
-                ))}
-              </div>
-
               {errorMessage && <p className="camera-error" role="alert">{errorMessage}</p>}
             </div>
           </section>
@@ -660,7 +720,7 @@ export default function CaptureBooth() {
               ))}
               <Image
                 src="/frame-natal-2026.png"
-                alt="Kolase foto dengan frame Natal PPGT"
+                alt="Kolase foto dengan frame acara"
                 fill
                 priority
                 sizes="(max-width: 980px) 32vh, 38vh"
@@ -669,9 +729,9 @@ export default function CaptureBooth() {
           </div>
           <div className="capture-review-panel">
             <p className="section-kicker">PRATINJAU HASIL</p>
-            <h1 id="capture-review-title" className="setup-title">Momen Natal Anda.</h1>
+            <h1 id="capture-review-title" className="setup-title">Sesi foto selesai.</h1>
             <p className="capture-review-note">
-              Tiga foto sudah digabungkan dengan frame.
+              Tiga jepretan siap dibagikan.
             </p>
             {archiveStatus === "error" && archiveMessage && (
               <p className="capture-archive-state is-error" role="alert">
@@ -689,7 +749,7 @@ export default function CaptureBooth() {
             {qrMessage && <p className="capture-qr-error" role="alert">{qrMessage}</p>}
             <div className="capture-review-actions">
               <button className="button button-primary capture-review-qr" type="button" onClick={showQrModal}>
-                Unduh via QR Code
+                Bagikan lewat QR
               </button>
               <button className="capture-review-edit" type="button" onClick={returnToCaptureStage}>
                 Ubah foto
@@ -723,7 +783,7 @@ export default function CaptureBooth() {
             >
               ×
             </button>
-            <p className="section-kicker">FOTO SIAP</p>
+            <p className="section-kicker">SIAP DIBAGIKAN</p>
             <h2 id="capture-qr-title">Pindai untuk melihat foto.</h2>
             <p className="capture-qr-modal-note">
               Foto terbuka di browser. Tekan dan tahan gambar untuk menyimpannya ke ponsel.
@@ -744,7 +804,7 @@ export default function CaptureBooth() {
             )}
             {qrExpiresAt && (
               <p className="capture-qr-expiry">
-                Berlaku hingga {new Date(qrExpiresAt).toLocaleTimeString("id-ID", { hour: "2-digit", minute: "2-digit" })}.
+                Berlaku hingga {new Date(qrExpiresAt).toLocaleString("id-ID", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" })}.
               </p>
             )}
             {qrMessage && <p className="capture-qr-error" role="alert">{qrMessage}</p>}

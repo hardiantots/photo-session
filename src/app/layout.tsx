@@ -2,8 +2,8 @@ import type { Metadata } from "next";
 import "./globals.css";
 
 export const metadata: Metadata = {
-  title: "Photobooth Natal 2026 · PPGT Makassar Timur",
-  description: "Photobooth Christmas Celebration PPGT Klasis Makassar Timur 2026.",
+  title: "Photobooth Studio",
+  description: "Ambil tiga foto, pilih momen terbaik, lalu bagikan dengan mudah.",
 };
 
 export default function RootLayout({ children }: LayoutProps<"/">) {

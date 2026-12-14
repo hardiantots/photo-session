@@ -13,20 +13,22 @@ export function createSupabaseAdminClient() {
     throw new Error("Supabase server environment is not configured.");
   }
 
-  if (process.env.NODE_ENV === "development" && target) {
-    const isLocalUrl = localHosts.has(new URL(url).hostname);
+  const isLocalUrl = localHosts.has(new URL(url).hostname);
 
-    if (target === "local" && !isLocalUrl) {
-      throw new Error("Local Supabase target requires a localhost URL.");
-    }
+  if (target && target !== "local" && target !== "hosted") {
+    throw new Error("SUPABASE_TARGET must be `local` or `hosted`.");
+  }
 
-    if (target === "hosted" && isLocalUrl) {
-      throw new Error("Hosted Supabase target requires a hosted URL.");
-    }
+  if (target === "local" && !isLocalUrl) {
+    throw new Error("Local Supabase target requires a localhost URL.");
+  }
 
-    if (target !== "local" && target !== "hosted") {
-      throw new Error("SUPABASE_TARGET must be `local` or `hosted`.");
-    }
+  if (target === "hosted" && isLocalUrl) {
+    throw new Error("Hosted Supabase target requires a hosted URL.");
+  }
+
+  if (process.env.NODE_ENV === "production" && isLocalUrl) {
+    throw new Error("Production deployment cannot use a localhost Supabase URL.");
   }
 
   return createClient(url, serviceRoleKey, {

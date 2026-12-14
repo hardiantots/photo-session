@@ -1,4 +1,5 @@
 import Link from "next/link";
+import KioskGate from "@/components/kiosk-gate";
 import CameraSetup from "./camera-setup";
 
 export default function SetupPage() {
@@ -12,7 +13,9 @@ export default function SetupPage() {
       <p className="setup-intro">
         Pilih kamera, periksa tampilannya, lalu mulai sesi foto.
       </p>
-      <CameraSetup />
+      <KioskGate>
+        <CameraSetup />
+      </KioskGate>
       <p className="setup-footnote">
         Foto mentah hanya tersimpan di memori selama sesi.
       </p>

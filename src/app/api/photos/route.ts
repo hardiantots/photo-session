@@ -1,18 +1,34 @@
 import { randomBytes } from "node:crypto";
 import { NextResponse } from "next/server";
+import { isKioskRequest } from "@/lib/auth/kiosk";
 import { isSameOrigin } from "@/lib/http/same-origin";
 import { createSupabaseAdminClient } from "@/lib/supabase/admin";
 
 const MAX_PHOTO_BYTES = 1_048_576;
+const MAX_UPLOADS_PER_MINUTE = 20;
+const SLUG_ALPHABET_PATTERN = /[^a-zA-Z0-9]/g;
 const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 
+export const maxDuration = 30;
+
 function createPhotoSlug() {
-  return randomBytes(32).toString("base64").replace(/[^a-zA-Z0-9]/g, "").slice(0, 22);
+  let slug = "";
+  while (slug.length < 22) {
+    slug += randomBytes(32).toString("base64").replace(SLUG_ALPHABET_PATTERN, "");
+  }
+  return slug.slice(0, 22);
 }
 
 export async function POST(request: Request) {
   if (!isSameOrigin(request)) {
     return NextResponse.json({ error: "Permintaan tidak diizinkan." }, { status: 403 });
+  }
+
+  if (!isKioskRequest(request)) {
+    return NextResponse.json(
+      { error: "Sesi kiosk berakhir. Muat ulang halaman dan masukkan PIN." },
+      { status: 401 },
+    );
   }
 
   const declaredLength = Number(request.headers.get("content-length"));
@@ -50,7 +66,7 @@ export async function POST(request: Request) {
     const supabase = createSupabaseAdminClient();
     const { data: event, error: eventError } = await supabase
       .from("events")
-      .select("id,is_active,retention_days")
+      .select("id,is_active,retention_days,max_photos")
       .eq("id", eventId)
       .maybeSingle();
 
@@ -61,6 +77,39 @@ export async function POST(request: Request) {
 
     if (!event || !event.is_active) {
       return NextResponse.json({ error: "Acara tidak aktif." }, { status: 409 });
+    }
+
+    const [{ count: totalCount, error: totalError }, { count: recentCount, error: recentError }] =
+      await Promise.all([
+        supabase
+          .from("photos")
+          .select("id", { count: "exact", head: true })
+          .eq("event_id", event.id)
+          .eq("status", "ready"),
+        supabase
+          .from("photos")
+          .select("id", { count: "exact", head: true })
+          .eq("event_id", event.id)
+          .gte("created_at", new Date(Date.now() - 60_000).toISOString()),
+      ]);
+
+    if (totalError || recentError) {
+      console.error("Photo quota lookup failed:", (totalError ?? recentError)?.message);
+      return NextResponse.json({ error: "API acara sedang tidak tersedia." }, { status: 503 });
+    }
+
+    if ((recentCount ?? 0) >= MAX_UPLOADS_PER_MINUTE) {
+      return NextResponse.json(
+        { error: "Terlalu banyak unggahan. Coba lagi sebentar." },
+        { status: 429, headers: { "Retry-After": "30" } },
+      );
+    }
+
+    if ((totalCount ?? 0) >= event.max_photos) {
+      return NextResponse.json(
+        { error: "Kuota foto acara sudah penuh." },
+        { status: 409 },
+      );
     }
 
     const slug = createPhotoSlug();
@@ -107,6 +156,7 @@ export async function POST(request: Request) {
         status: "ready",
         downloadPath: `/api/photos/${slug}/download`,
         sharePath: `/api/photos/${slug}/share`,
+        viewPath: `/p/${slug}`,
         expiresAt: expiresAt.toISOString(),
       },
       { status: 201 },

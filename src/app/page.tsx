@@ -1,68 +1,60 @@
-import Image from "next/image";
 import Link from "next/link";
 
 export default function Home() {
   return (
     <main className="welcome-shell">
       <header className="masthead">
-        <Link className="wordmark" href="/" aria-label="Photobooth Natal PPGT">
-          <Image
-            src="/logo-ppgt.webp"
-            alt=""
-            width={48}
-            height={48}
-            priority
-          />
+        <Link className="wordmark" href="/" aria-label="Photo booth studio">
+          <span className="wordmark-mark" aria-hidden="true">PB</span>
           <span>
-            <strong>Christmas Celebration</strong>
-            <small>PPGT Klasis Makassar Timur · 2026</small>
+            <strong>PHOTOBOOTH</strong>
+            <small>STUDIO · 01</small>
           </span>
         </Link>
-        <div className="masthead-event">
-          <span className="status-dot" />
-          <span>MODE PERSIAPAN</span>
-        </div>
+        <div className="masthead-event">3 FOTO <span>·</span> 1 STRIP</div>
       </header>
 
       <section className="welcome-grid" aria-labelledby="welcome-title">
         <div className="welcome-copy">
-          <p className="eyebrow"><span className="eyebrow-line" />KENANGAN NATAL</p>
+          <p className="eyebrow"><span className="eyebrow-line" />SESI FOTO INSTAN</p>
           <h1 id="welcome-title">
-            Bawa pulang
+            Masuk frame,
             <br />
-            <em>momen Natal.</em>
+            <em>bawa momennya.</em>
           </h1>
           <p className="welcome-description">
-            Tiga jepretan, satu kolase untuk dibawa pulang.
+            Tiga jepretan jadi satu strip foto. Ambil, pilih, lalu bagikan.
           </p>
 
           <div className="welcome-actions">
             <Link className="button button-primary" href="/setup">
-              <span>Atur kamera</span>
+              <span>Mulai sesi foto</span>
               <span className="button-arrow" aria-hidden="true">↗</span>
             </Link>
           </div>
 
           <p className="camera-note" role="status">
             <span className="status-dot" />
-            Kamera belum disiapkan
+            Kamera akan diperiksa sebelum sesi dimulai
           </p>
         </div>
 
-        <div className="frame-stage">
-          <div className="stage-heading">
-            <span>FRAME NATAL</span>
-            <span>2026</span>
+        <div className="booth-demo" role="img" aria-label="Pratinjau sesi dengan satu layar kamera dan tiga slot foto">
+          <div className="booth-demo-toolbar">
+            <span><i /> TAMPILAN KAMERA</span>
+            <span>01 — 03</span>
           </div>
-          <div className="frame-art">
-            <Image
-              src="/frame-natal-2026.png"
-              alt="Frame kolase Natal PPGT dengan tiga slot foto"
-              width={1620}
-              height={2880}
-              priority
-              sizes="(max-width: 760px) 78vw, 32vw"
-            />
+          <div className="booth-demo-screen">
+            <span className="booth-demo-crosshair" />
+            <div className="booth-demo-shots">
+              <span>01</span>
+              <span>02</span>
+              <span>03</span>
+            </div>
+          </div>
+          <div className="booth-demo-footer">
+            <span>3 JEPRETAN</span>
+            <span>1 STRIP FOTO</span>
           </div>
         </div>
       </section>

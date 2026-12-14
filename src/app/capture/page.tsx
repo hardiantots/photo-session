@@ -1,5 +1,10 @@
+import KioskGate from "@/components/kiosk-gate";
 import CaptureBooth from "./capture-booth";
 
 export default function CapturePage() {
-  return <CaptureBooth />;
+  return (
+    <KioskGate>
+      <CaptureBooth />
+    </KioskGate>
+  );
 }
